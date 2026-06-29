@@ -1,9 +1,10 @@
 import { useQuery } from '@tanstack/react-query';
-import { Pause, Play, Repeat, Volume2, VolumeX, X } from 'lucide-react';
+import { Pause, Play, Repeat, Share2, Volume2, VolumeX, X } from 'lucide-react';
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import WaveSurfer from 'wavesurfer.js';
 import { Button } from '@/components/ui/button';
 import { Slider } from '@/components/ui/slider';
+import { useToast } from '@/components/ui/use-toast';
 import { apiClient } from '@/lib/api/client';
 import { formatAudioDuration } from '@/lib/utils/audio';
 import { debug } from '@/lib/utils/debug';
@@ -12,11 +13,13 @@ import { usePlayerStore } from '@/stores/playerStore';
 
 export function AudioPlayer() {
   const platform = usePlatform();
+  const { toast } = useToast();
   const volumeLabelId = useId();
   const {
     audioUrl,
     audioId,
     profileId,
+    title,
     isPlaying,
     currentTime,
     duration,
@@ -71,8 +74,23 @@ export function AudioPlayer() {
   const hasInitializedRef = useRef(false);
   const isUsingNativePlaybackRef = useRef(false);
   const [isLoading, setIsLoading] = useState(false);
+  const [isSharing, setIsSharing] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [wsReady, setWsReady] = useState(false);
+
+  const canNativeShare = useMemo(() => {
+    return typeof navigator !== 'undefined' && typeof navigator.share === 'function';
+  }, []);
+
+  const buildShareFilename = (rawTitle: string | null, fallbackId: string | null) => {
+    const base = (rawTitle || fallbackId || 'voicebox-audio')
+      .trim()
+      .slice(0, 48)
+      .replace(/[^a-z0-9]+/gi, '-')
+      .replace(/^-+|-+$/g, '')
+      .toLowerCase();
+    return `${base || 'voicebox-audio'}.wav`;
+  };
 
   // Create WaveSurfer once when the player becomes visible (audioUrl is set).
   // This instance is reused for all subsequent audio loads - never destroyed until unmount.
@@ -516,6 +534,68 @@ export function AudioPlayer() {
     reset();
   };
 
+  const handleShare = async () => {
+    if (!audioUrl) return;
+    if (!canNativeShare) {
+      toast({
+        title: 'Sharing is not available here',
+        description: 'Open this in Chrome or Safari to share the audio directly.',
+      });
+      return;
+    }
+
+    try {
+      setIsSharing(true);
+      const response = await fetch(audioUrl);
+      if (!response.ok) {
+        throw new Error(`Failed to fetch audio (${response.status})`);
+      }
+
+      const blob = await response.blob();
+      const filename = buildShareFilename(title, audioId);
+      const file = new File([blob], filename, {
+        type: blob.type || 'audio/wav',
+      });
+
+      if (typeof navigator.canShare === 'function' && navigator.canShare({ files: [file] })) {
+        await navigator.share({
+          title: title || 'Voicebox audio',
+          text: title || 'Shared from Voicebox',
+          files: [file],
+        });
+        return;
+      }
+
+      if (typeof navigator.share === 'function') {
+        await navigator.share({
+          title: title || 'Voicebox audio',
+          text: title || 'Shared from Voicebox',
+        });
+        toast({
+          title: 'Audio file sharing is not supported here',
+          description: 'The share sheet opened without attaching the file.',
+        });
+      }
+    } catch (shareError) {
+      if (
+        shareError instanceof DOMException &&
+        (shareError.name === 'AbortError' || shareError.name === 'NotAllowedError')
+      ) {
+        return;
+      }
+
+      debug.error('Share failed:', shareError);
+      toast({
+        title: 'Could not share audio',
+        description:
+          shareError instanceof Error ? shareError.message : 'The share sheet could not open.',
+        variant: 'destructive',
+      });
+    } finally {
+      setIsSharing(false);
+    }
+  };
+
   // Don't render if no audio
   if (!audioUrl) {
     return null;
@@ -577,6 +657,18 @@ export function AudioPlayer() {
             aria-label={isLooping ? 'Stop looping' : 'Loop'}
           >
             <Repeat className="h-4 w-4" />
+          </Button>
+
+          {/* Share Button */}
+          <Button
+            variant="ghost"
+            size="icon"
+            onClick={handleShare}
+            disabled={isLoading || isSharing || duration === 0}
+            title="Share audio"
+            aria-label="Share audio"
+          >
+            <Share2 className="h-4 w-4" />
           </Button>
 
           {/* Volume Control */}

@@ -119,6 +119,8 @@ def _configure_cors(application: FastAPI) -> None:
     default_origins = [
         "http://localhost:5173",  # Vite dev server
         "http://127.0.0.1:5173",
+        "http://localhost:4174",  # Vite preview / alternate dev port
+        "http://127.0.0.1:4174",
         "http://localhost:17493",
         "http://127.0.0.1:17493",
         "tauri://localhost",  # Tauri webview (macOS)

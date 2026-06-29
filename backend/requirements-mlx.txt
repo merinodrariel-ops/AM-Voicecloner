@@ -8,6 +8,8 @@ mlx>=0.30.0
 # must list miniaudio explicitly here or transcription fails on fresh
 # M1 installs with `ModuleNotFoundError: miniaudio` (issue #505).
 miniaudio>=1.59
+mlx-lm==0.31.1
+sounddevice==0.5.3
 
 # NOTE: mlx-audio is intentionally not listed here. From 0.3.1 onward it
 # declares `transformers==5.0.0rc3` / `>=5.0.0`, which conflicts with the
